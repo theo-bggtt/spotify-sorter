@@ -12,11 +12,17 @@ function deferred() {
 
 function setup(initial = {}) {
   const state = new Map(Object.entries(initial).map(([k, v]) => [k, new Set(v)]));
-  const snapshots = [];
+  const edits = [];
+  const refreshes = [];
+  let serverState = null;
   const library = {
     has: (p, u) => state.get(p)?.has(u) ?? false,
-    setMember: (p, u, m) => { if (!state.has(p)) state.set(p, new Set()); m ? state.get(p).add(u) : state.get(p).delete(u); },
-    confirmSnapshot: (p, s) => snapshots.push([p, s]),
+    setMember: (p, u, m) => { edits.push([p, u, m]); if (!state.has(p)) state.set(p, new Set()); m ? state.get(p).add(u) : state.get(p).delete(u); },
+    refreshPlaylist: async (p) => {
+      refreshes.push(p);
+      if (serverState === 'down') throw new Error('offline');
+      state.set(p, new Set(serverState ?? []));
+    },
   };
   const calls = [];
   const gates = [];
@@ -25,11 +31,11 @@ function setup(initial = {}) {
   const changes = { n: 0 };
   const errors = [];
   const toggler = createToggler({ api: {}, library, spotify, onChange: () => changes.n++, onError: (e, ctx) => errors.push([e, ctx]) });
-  return { toggler, library, calls, gates, changes, errors, snapshots };
+  return { toggler, library, calls, gates, changes, errors, edits, refreshes, setServer: (v) => { serverState = v; } };
 }
 
 test('toggling a non-member adds it, optimistically', async () => {
-  const { toggler, library, calls, gates, snapshots } = setup();
+  const { toggler, library, calls, gates, edits } = setup();
   const p = toggler.toggle('A', T);
   assert.equal(library.has('A', T), true);
   assert.equal(toggler.isPending('A', T), true);
@@ -38,7 +44,9 @@ test('toggling a non-member adds it, optimistically', async () => {
   assert.deepEqual(calls, [['add', 'A', T]]);
   assert.equal(toggler.isPending('A', T), false);
   assert.equal(library.has('A', T), true);
-  assert.deepEqual(snapshots, [['A', 'S2']]);
+  // Re-asserting membership on success marks the playlist as edited, so a
+  // library load that raced with this request knows to refetch.
+  assert.deepEqual(edits, [['A', T, true], ['A', T, true]]);
 });
 
 test('toggling a member removes it', async () => {
@@ -60,10 +68,10 @@ test('a second toggle on the same pair while pending is ignored', async () => {
   await p;
 });
 
-test('a failed call rolls back and reports the error', async () => {
-  const { toggler, library, gates, errors, changes } = setup({ A: [T] });
+test('a definite refusal (4xx) rolls back and reports the error', async () => {
+  const { toggler, library, gates, errors, changes, refreshes } = setup({ A: [T] });
   const p = toggler.toggle('A', T);
-  const boom = new Error('boom');
+  const boom = Object.assign(new Error('boom'), { status: 403 });
   gates[0].reject(boom);
   await p;
   assert.equal(library.has('A', T), true);
@@ -71,6 +79,30 @@ test('a failed call rolls back and reports the error', async () => {
   assert.equal(errors[0][0], boom);
   assert.deepEqual(errors[0][1], { playlistId: 'A', uri: T, wasMember: true });
   assert.ok(changes.n >= 2);
+  assert.deepEqual(refreshes, []);
+});
+
+test('an ambiguous failure (network, 5xx) resyncs from the server instead of guessing', async () => {
+  for (const err of [new TypeError('Failed to fetch'), Object.assign(new Error('x'), { status: 502 })]) {
+    const { toggler, library, gates, errors, refreshes, setServer } = setup();
+    setServer([T]); // the add reached Spotify even though the response was lost
+    const p = toggler.toggle('A', T);
+    gates[0].reject(err);
+    await p;
+    assert.deepEqual(refreshes, ['A']);
+    assert.equal(library.has('A', T), true);
+    assert.equal(errors.length, 1);
+  }
+});
+
+test('ambiguous failure with the resync also failing falls back to the previous state', async () => {
+  const { toggler, library, gates, setServer } = setup();
+  setServer('down');
+  const p = toggler.toggle('A', T);
+  gates[0].reject(new TypeError('Failed to fetch'));
+  await p;
+  assert.equal(library.has('A', T), false);
+  assert.equal(toggler.isPending('A', T), false);
 });
 
 test('non-track URIs are refused without any call', async () => {

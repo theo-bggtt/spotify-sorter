@@ -77,3 +77,10 @@ test('absolute URLs outside the API host are refused', async () => {
   await assert.rejects(api.request('GET', 'https://evil.example/x'));
   assert.equal(fetch.calls.length, 0);
 });
+
+test('a long Retry-After fails fast instead of sleeping', async () => {
+  const { api, sleeps, fetch } = setup(res(429, {}, { 'Retry-After': '3600' }));
+  await assert.rejects(api.request('GET', '/me'), (e) => e instanceof ApiError && e.status === 429);
+  assert.deepEqual(sleeps, []);
+  assert.equal(fetch.calls.length, 1);
+});

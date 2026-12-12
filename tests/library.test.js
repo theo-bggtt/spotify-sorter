@@ -146,14 +146,29 @@ test('getPlaylistUris retries without the fields filter when entries come back e
   assert.equal(queries[1].fields, undefined);
 });
 
-test('confirmSnapshot lets the next load reuse the cache after our own edit', async () => {
-  const storage = fakeStorage();
-  const { lib } = setup({ playlists: [pl('1')], uris: { 1: ['a'] }, storage });
+test('an edit made while load is fetching triggers a fresh fetch', async () => {
+  const playlists = [pl('1')];
+  const { lib, spotify, calls } = setup({ playlists, uris: { 1: ['a'] } });
   await lib.load(() => {});
-  lib.setMember('1', 'b', true);
-  lib.confirmSnapshot('1', 'after');
-  const again = setup({ playlists: [pl('1', { snapshot_id: 'after' })], uris: { 1: ['fresh'] }, storage });
-  await again.lib.load(() => {});
-  assert.deepEqual(again.calls, []);
-  assert.equal(again.lib.has('1', 'b'), true);
+  playlists[0] = pl('1', { snapshot_id: 'changed' });
+  calls.length = 0;
+  let first = true;
+  spotify.getPlaylistUris = async (_api, id) => {
+    calls.push(id);
+    if (first) { first = false; lib.setMember('1', 'x', true); return ['stale']; }
+    return ['fresh', 'x'];
+  };
+  await lib.load(() => {});
+  assert.equal(calls.length, 2);
+  assert.equal(lib.has('1', 'fresh'), true);
+  assert.equal(lib.has('1', 'stale'), false);
+});
+
+test('refreshPlaylist replaces membership from the server', async () => {
+  const { lib, spotify } = setup({ playlists: [pl('1')], uris: { 1: ['a'] } });
+  await lib.load(() => {});
+  spotify.getPlaylistUris = async () => ['b'];
+  await lib.refreshPlaylist('1');
+  assert.equal(lib.has('1', 'a'), false);
+  assert.equal(lib.has('1', 'b'), true);
 });

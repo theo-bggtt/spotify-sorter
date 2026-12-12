@@ -99,3 +99,24 @@ test('logout removes tokens', () => {
   auth.logout();
   assert.equal(storage.getItem('ss.tokens'), null);
 });
+
+test('a token endpoint outage keeps the session and is not an AuthError', async () => {
+  const fetch = fakeFetch(res(503, 'unavailable'));
+  const { auth, storage } = setup({ fetch, tokens: { access_token: 'A', refresh_token: 'R', expires_at: 0 } });
+  await assert.rejects(auth.getAccessToken(), (e) => !(e instanceof AuthError));
+  assert.ok(storage.getItem('ss.tokens'));
+  assert.equal(auth.isLoggedIn(), true);
+});
+
+test('invalid_grant after another tab already refreshed uses that tab\'s tokens', async () => {
+  const storageRef = {};
+  const fetch = fakeFetch(() => {
+    // Another tab rotated the refresh token while our request was in flight.
+    storageRef.s.setItem('ss.tokens', JSON.stringify({ access_token: 'OTHER', refresh_token: 'R2', expires_at: 9e15 }));
+    return res(400, { error: 'invalid_grant' });
+  });
+  const { auth, storage } = setup({ fetch, tokens: { access_token: 'A', refresh_token: 'R', expires_at: 0 } });
+  storageRef.s = storage;
+  assert.equal(await auth.getAccessToken(), 'OTHER');
+  assert.equal(auth.isLoggedIn(), true);
+});

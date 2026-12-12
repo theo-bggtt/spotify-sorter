@@ -27,7 +27,8 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
 const TRACK = 'spotify:track:AAA';
-const mock = { player: 'track', failWrites: false, playing: true };
+const TRACK2 = 'spotify:track:CCC';
+const mock = { player: 'track', failWrites: false, playing: true, track: 'AAA', likedAllSorted: false, externalAdd: false };
 const requests = [];
 
 const playlists = [
@@ -40,6 +41,7 @@ function playerState() {
   if (mock.player === 'none') return null;
   const item = mock.player === 'episode'
     ? { type: 'episode', uri: 'spotify:episode:E1', name: 'Un podcast', show: { name: 'Le show' }, images: [] }
+    : mock.track === 'CCC' ? { type: 'track', uri: TRACK2, name: 'Titre Suivant', artists: [{ name: 'Autre' }], album: { images: [] } }
     : { type: 'track', uri: TRACK, name: 'Mon Titre', artists: [{ name: 'Artiste Un' }, { name: 'Artiste Deux' }], album: { images: [] } };
   return { is_playing: mock.playing, item, device: { id: 'd1', name: 'S22' } };
 }
@@ -54,16 +56,24 @@ async function handle(route) {
   const json = (status, data) => route.fulfill({ status, contentType: 'application/json', body: data === undefined ? '' : JSON.stringify(data) });
 
   if (method === 'GET' && p === '/me') return json(200, { id: 'me' });
-  if (method === 'GET' && p === '/me/playlists') return json(200, { items: playlists, next: null });
+  if (method === 'GET' && p === '/me/playlists') {
+    const items = playlists.map((pl) => (pl.id === 'p2' && mock.externalAdd ? { ...pl, snapshot_id: 's2-external' } : pl));
+    return json(200, { items, next: null });
+  }
   if (method === 'GET' && p === '/playlists/p1/items') return json(200, { items: [{ item: { uri: TRACK } }], next: null });
-  if (method === 'GET' && p === '/playlists/p2/items') return json(200, { items: [], next: null });
-  if (method === 'GET' && p === '/me/tracks') return json(200, { items: [{ track: { uri: TRACK } }, { track: { uri: 'spotify:track:BBB' } }], next: null });
+  if (method === 'GET' && p === '/playlists/p2/items') return json(200, { items: mock.externalAdd ? [{ item: { uri: TRACK } }] : [], next: null });
+  if (method === 'GET' && p === '/me/tracks') {
+    const items = mock.likedAllSorted ? [{ track: { uri: TRACK } }] : [{ track: { uri: TRACK } }, { track: { uri: 'spotify:track:BBB' } }];
+    return json(200, { items, next: null });
+  }
   if (method === 'GET' && p === '/me/player') { const s = playerState(); return s ? json(200, s) : route.fulfill({ status: 204, body: '' }); }
   if (p.startsWith('/playlists/') && (method === 'POST' || method === 'DELETE')) {
     return mock.failWrites ? json(500, { error: { status: 500, message: 'boom' } }) : json(method === 'POST' ? 201 : 200, { snapshot_id: 'new' });
   }
   if (p === '/me/player/pause') { mock.playing = false; return route.fulfill({ status: 200, body: '' }); }
   if (p === '/me/player/play') { mock.playing = true; if (mock.player === 'none') mock.player = 'track'; return route.fulfill({ status: 200, body: '' }); }
+  if (p === '/me/player/next') { mock.track = 'CCC'; return route.fulfill({ status: 200, body: '' }); }
+  if (p === '/me/player/previous') { mock.track = 'AAA'; return route.fulfill({ status: 200, body: '' }); }
   if (p === '/me/player/next' || p === '/me/player/previous') return route.fulfill({ status: 200, body: '' });
   return json(404, { error: { status: 404, message: 'unmocked ' + p } });
 }
@@ -137,6 +147,9 @@ await step('main view: track, editable playlists and membership', async () => {
   await page.locator('#btn-next').tap();
   await page.waitForTimeout(150);
   assert.ok(last('POST', '/me/player/next'));
+  // The new track must show up well before the next regular 3 s poll.
+  await page.locator('#track-title', { hasText: 'Titre Suivant' }).waitFor({ timeout: 1500 });
+  assert.equal(await row(page, 'p2').getAttribute('aria-pressed'), 'false');
   await page.locator('#btn-prev').tap();
   await page.waitForTimeout(150);
   assert.ok(last('POST', '/me/player/previous'));
@@ -189,6 +202,43 @@ await step('nothing playing shows the empty state, picker starts a playlist', as
   await page.waitForTimeout(200);
   assert.deepEqual(JSON.parse(last('PUT', '/me/player/play').body), { uris: ['spotify:track:BBB'] });
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await step('a toast raised from the picker is visible, not hidden under it', async () => {
+  mock.player = 'track'; mock.track = 'AAA'; mock.likedAllSorted = true;
+  const { page, ctx } = await open();
+  await row(page, 'p1').waitFor();
+  await page.locator('#btn-launch').tap();
+  await page.locator('#picker [data-launch="unsorted"] .count', { hasText: /^0$/ }).waitFor();
+  await page.locator('#picker [data-launch="unsorted"]').tap();
+  await page.locator('#toast:not([hidden])').waitFor();
+  assert.match(await page.locator('#toast').textContent(), /déjà rangés/);
+  const onTop = await page.evaluate(() => {
+    const r = document.querySelector('#toast').getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id;
+  });
+  assert.equal(onTop, 'toast');
+  mock.likedAllSorted = false;
+  await ctx.close();
+});
+
+await step('coming back to the app picks up a playlist edited in Spotify meanwhile', async () => {
+  mock.player = 'track'; mock.track = 'AAA'; mock.externalAdd = false;
+  const { page, ctx } = await open();
+  await row(page, 'p2').waitFor();
+  assert.equal(await row(page, 'p2').getAttribute('aria-pressed'), 'false');
+  mock.externalAdd = true; // the track was added to p2 from the Spotify app
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    const realNow = Date.now.bind(Date);
+    Date.now = () => realNow() + 120000; // pretend the app stayed in the background for 2 minutes
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => document.querySelector('.pl-row[data-id="p2"]')?.getAttribute('aria-pressed') === 'true');
+  mock.externalAdd = false;
   await ctx.close();
 });
 

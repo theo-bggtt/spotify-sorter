@@ -1,6 +1,7 @@
 const BASE = 'https://api.spotify.com/v1';
 const API_ORIGIN = 'https://api.spotify.com/';
 const MAX_429_RETRIES = 3;
+const MAX_RETRY_AFTER_S = 5; // beyond this, fail and let the UI say so rather than hang
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -55,10 +56,10 @@ export function createApi({ auth, fetch, sleep }) {
         token = await auth.forceRefresh();
         continue;
       }
-      if (response.status === 429 && throttled < MAX_429_RETRIES) {
+      const retryAfter = Number(response.headers.get('Retry-After')) || 1;
+      if (response.status === 429 && throttled < MAX_429_RETRIES && retryAfter <= MAX_RETRY_AFTER_S) {
         throttled++;
-        const seconds = Number(response.headers.get('Retry-After')) || 1;
-        await sleep(seconds * 1000);
+        await sleep(retryAfter * 1000);
         continue;
       }
       const data = await parseBody(response);

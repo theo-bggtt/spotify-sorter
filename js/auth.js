@@ -54,8 +54,13 @@ export function createAuth({ storage, fetch, location, now, history }) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(params).toString(),
     });
-    if (!response.ok) return null;
-    return response.json();
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      // Non-JSON error page.
+    }
+    return { ok: response.ok, status: response.status, data };
   }
 
   function forceRefresh() {
@@ -63,16 +68,25 @@ export function createAuth({ storage, fetch, location, now, history }) {
     refreshing = (async () => {
       const tokens = readTokens();
       if (!tokens?.refresh_token) throw new AuthError('not logged in');
-      const data = await tokenRequest({
+      const { ok, data } = await tokenRequest({
         grant_type: 'refresh_token',
         refresh_token: tokens.refresh_token,
         client_id: storage.getItem(K_CLIENT),
       });
-      if (!data?.access_token) {
+      if (ok && data?.access_token) return saveTokens(data, tokens.refresh_token).access_token;
+
+      if (data?.error === 'invalid_grant') {
+        // Another tab (browser + installed app share storage) may have rotated
+        // the refresh token while we were waiting. If so, use its result.
+        const latest = readTokens();
+        if (latest?.refresh_token && latest.refresh_token !== tokens.refresh_token) {
+          return latest.access_token;
+        }
         storage.removeItem(K_TOKENS);
         throw new AuthError('session expired');
       }
-      return saveTokens(data, tokens.refresh_token).access_token;
+      // Outage or rate limit on Spotify's side: keep the session, fail this call.
+      throw new Error('token endpoint unavailable');
     })().finally(() => {
       refreshing = null;
     });
@@ -107,7 +121,7 @@ export function createAuth({ storage, fetch, location, now, history }) {
       if (error) throw new Error(error);
       const verifier = storage.getItem(K_VERIFIER);
       storage.removeItem(K_VERIFIER);
-      const data = await tokenRequest({
+      const { data } = await tokenRequest({
         grant_type: 'authorization_code',
         code,
         redirect_uri: redirectUri(),

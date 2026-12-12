@@ -8,6 +8,7 @@ const POLL_MS = 3000;
 const AFTER_ACTION_MS = 400;
 const LAUNCH_BATCH = 100; // tracks sent to the player when launching liked songs
 const LIKED_MAX = 1000;
+const RESYNC_AFTER_HIDDEN_MS = 30_000; // re-check playlists after this long in the background
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => {
@@ -37,7 +38,10 @@ const state = {
   rows: new Map(), // playlistId -> button
   pollTimer: null,
   pollSeq: 0,
+  timerGen: 0,
   running: false,
+  hiddenAt: null,
+  syncing: false,
 };
 
 /* ---------- views ---------- */
@@ -67,7 +71,8 @@ function showLogin(message) {
 /** Returns true when the error ended the session and was handled. */
 function handleFatal(err) {
   if (err instanceof AuthError) {
-    showLogin('Session expirée. Reconnecte-toi.');
+    // Already on the login screen (e.g. the user just logged out): keep its message.
+    if ($('view-login').hidden) showLogin('Session expirée. Reconnecte-toi.');
     return true;
   }
   return false;
@@ -78,7 +83,7 @@ function reportError(err, fallback) {
   if (err instanceof ApiError && err.status === 404) {
     toast('Aucun appareil actif. Ouvre Spotify sur ton téléphone.');
   } else if (err instanceof ApiError && err.status === 403) {
-    toast('Spotify a refusé. Vérifie que ton compte est Premium.');
+    toast('Spotify a refusé cette action.');
   } else if (err instanceof ApiError && err.status === 429) {
     toast('Trop de requêtes. Attends un peu.');
   } else {
@@ -197,10 +202,13 @@ async function tick() {
 
 function schedule(delay) {
   clearTimeout(state.pollTimer);
+  const gen = ++state.timerGen;
   if (!state.running || document.visibilityState !== 'visible') return;
   state.pollTimer = setTimeout(async () => {
     await tick();
-    schedule(POLL_MS);
+    // If something rescheduled while this poll was in flight (a control
+    // action wanting a quick refresh), leave that newer timer alone.
+    if (gen === state.timerGen) schedule(POLL_MS);
   }, delay);
 }
 
@@ -215,14 +223,39 @@ function stopPolling() {
   clearTimeout(state.pollTimer);
 }
 
-document.addEventListener('visibilitychange', () => schedule(0));
+// Playlists can be edited in the Spotify app while this one sits in the
+// background, and an installed app is rarely restarted. Re-check on return:
+// load() only refetches playlists whose snapshot changed, so this is cheap.
+async function syncLibrary() {
+  if (state.syncing || !state.running) return;
+  state.syncing = true;
+  try {
+    await library.load();
+    if (state.running) buildList();
+  } catch (err) {
+    handleFatal(err); // transient failures: keep what we have, retry next time
+  } finally {
+    state.syncing = false;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    state.hiddenAt = Date.now();
+  } else {
+    const away = state.hiddenAt === null ? 0 : Date.now() - state.hiddenAt;
+    state.hiddenAt = null;
+    if (away >= RESYNC_AFTER_HIDDEN_MS) syncLibrary();
+  }
+  schedule(0);
+});
 
 /* ---------- controls ---------- */
 
 async function control(action, optimistic) {
   try {
+    state.pollSeq++; // ignore any in-flight poll that predates this action
     if (optimistic) {
-      state.pollSeq++; // ignore any in-flight poll that predates this action
       optimistic();
       renderNow();
     }
@@ -280,13 +313,18 @@ $('btn-launch').addEventListener('click', async () => {
     await ensureLiked();
     renderPicker();
   } catch (err) {
+    closePicker();
     reportError(err, 'Impossible de charger tes titres likés.');
   }
 });
 
-$('picker-close').addEventListener('click', () => $('picker').close());
+// The modal dialog sits above everything, toasts included, so every path
+// that wants to tell the user something closes it first.
+const closePicker = () => $('picker').open && $('picker').close();
+
+$('picker-close').addEventListener('click', closePicker);
 $('picker').addEventListener('click', (event) => {
-  if (event.target === $('picker')) $('picker').close(); // tap on the backdrop
+  if (event.target === $('picker')) closePicker(); // tap on the backdrop
 });
 
 $('picker-list').addEventListener('click', async (event) => {
@@ -296,21 +334,21 @@ $('picker-list').addEventListener('click', async (event) => {
   try {
     let body;
     if (launch === 'playlist') {
-      const playlist = library.playlists.find((p) => p.id === id);
-      if (playlist.total === 0) return toast('Cette playlist est vide.');
-      body = { context_uri: playlist.uri };
+      body = { context_uri: library.playlists.find((p) => p.id === id).uri };
     } else {
       const liked = await ensureLiked();
       const uris = (launch === 'unsorted' ? library.unsortedLiked(liked) : liked).slice(0, LAUNCH_BATCH);
       if (uris.length === 0) {
+        closePicker();
         return toast(launch === 'unsorted' ? 'Tous tes likés sont déjà rangés.' : "Tu n'as aucun titre liké.");
       }
       body = { uris };
     }
-    $('picker').close();
+    closePicker();
+    state.pollSeq++;
     await spotify.play(api, body);
   } catch (err) {
-    $('picker').close();
+    closePicker();
     reportError(err, 'Lecture impossible.');
   }
   schedule(AFTER_ACTION_MS);
@@ -383,11 +421,14 @@ async function boot() {
   try {
     await auth.handleCallback();
   } catch (err) {
-    return showLogin(
-      err.message === 'access_denied'
-        ? 'Connexion annulée.'
-        : 'La connexion a échoué. Vérifie le Client ID et la Redirect URI.',
-    );
+    // A stray ?error= link must not kick out someone who is already logged in.
+    if (!auth.isLoggedIn()) {
+      return showLogin(
+        err.message === 'access_denied'
+          ? 'Connexion annulée.'
+          : 'La connexion a échoué. Vérifie le Client ID et la Redirect URI.',
+      );
+    }
   }
   if (!auth.isLoggedIn()) return showLogin();
   await loadLibrary();
