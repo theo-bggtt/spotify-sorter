@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.spotify.com https://accounts.spotify.com; img-src 'self' https: data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0d0e12">
+  <title>Tri des likés</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="view-login" class="view" hidden>
+    <div class="login">
+      <img src="icon.svg" alt="" width="56" height="56">
+      <h1>Tri des likés</h1>
+      <p class="lead">Range le son en cours dans tes playlists, en un tap.</p>
+
+      <ol class="steps">
+        <li>Sur <strong>developer.spotify.com/dashboard</strong>, crée une app et coche <strong>Web API</strong>.</li>
+        <li>Dans <strong>Redirect URIs</strong>, colle cette adresse :
+          <div class="copy-line">
+            <code id="redirect-uri"></code>
+            <button type="button" id="btn-copy" class="btn-quiet">Copier</button>
+          </div>
+        </li>
+        <li>Colle ici le <strong>Client ID</strong> de ton app :</li>
+      </ol>
+
+      <form id="login-form" novalidate>
+        <label class="sr-only" for="client-id">Client ID</label>
+        <input id="client-id" name="client-id" type="text" inputmode="latin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Client ID (32 caractères)">
+        <p id="login-error" class="error" role="alert" hidden></p>
+        <button type="submit" id="btn-login" class="btn-primary">Se connecter à Spotify</button>
+      </form>
+      <p class="fine">Tout reste sur ce téléphone. Aucun serveur, aucun suivi.</p>
+    </div>
+  </main>
+
+  <main id="view-loading" class="view" hidden>
+    <div class="loading">
+      <p id="loading-text" aria-live="polite">Chargement de tes playlists…</p>
+      <progress id="loading-bar" max="1" value="0"></progress>
+    </div>
+  </main>
+
+  <main id="view-main" class="view" hidden>
+    <header class="now">
+      <div id="now-track" class="track" hidden>
+        <img id="track-cover" class="cover" alt="" width="64" height="64" hidden>
+        <div id="track-cover-fallback" class="cover cover-fallback" aria-hidden="true"></div>
+        <div class="track-text">
+          <p id="track-title" class="title"></p>
+          <p id="track-artists" class="artists"></p>
+        </div>
+      </div>
+      <p id="empty" class="empty" hidden>Ouvre Spotify et lance un son, ou choisis une playlist ci-dessous.</p>
+
+      <div class="controls">
+        <button type="button" id="btn-prev" class="ctl" aria-label="Précédent">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM20 5.5v13a.5.5 0 0 1-.78.42L9.5 12.4a.5.5 0 0 1 0-.83l9.72-6.5A.5.5 0 0 1 20 5.5z"/></svg>
+        </button>
+        <button type="button" id="btn-toggle" class="ctl ctl-main" aria-label="Lecture">
+          <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.6v14.8a.6.6 0 0 0 .92.5l11.4-7.4a.6.6 0 0 0 0-1L7.92 4.1A.6.6 0 0 0 7 4.6z"/></svg>
+          <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>
+        </button>
+        <button type="button" id="btn-next" class="ctl" aria-label="Suivant">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5.5v13a.5.5 0 0 0 .78.42l9.72-6.5a.5.5 0 0 0 0-.83L4.78 5.08A.5.5 0 0 0 4 5.5z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="list-section" aria-labelledby="list-heading">
+      <div class="list-head">
+        <h2 id="list-heading">Tes playlists</h2>
+        <button type="button" id="btn-launch" class="btn-quiet">Lancer une playlist</button>
+      </div>
+      <p id="list-note" class="note" hidden></p>
+      <div id="playlists" class="playlists"></div>
+      <footer class="foot">
+        <button type="button" id="btn-reload" class="btn-link">Recharger les playlists</button>
+        <button type="button" id="btn-logout" class="btn-link">Se déconnecter</button>
+      </footer>
+    </section>
+  </main>
+
+  <dialog id="picker" aria-labelledby="picker-title">
+    <div class="picker-head">
+      <h2 id="picker-title">Lancer</h2>
+      <button type="button" id="picker-close" class="btn-quiet">Fermer</button>
+    </div>
+    <div id="picker-list" class="picker-list"></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

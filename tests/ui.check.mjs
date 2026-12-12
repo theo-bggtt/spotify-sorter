@@ -1,0 +1,198 @@
+// End-to-end UI check with mocked Spotify API. Run: node tests/ui.check.mjs
+import http from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+// Playwright is installed globally in this environment, which ESM `import` does not search.
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+
+const server = http.createServer(async (req, res) => {
+  const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html');
+  const file = path.join(root, rel);
+  if (!file.startsWith(root)) return res.writeHead(403).end();
+  try {
+    const data = await readFile(file);
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream' }).end(data);
+  } catch {
+    res.writeHead(404).end('not found');
+  }
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}/`;
+
+const TRACK = 'spotify:track:AAA';
+const mock = { player: 'track', failWrites: false, playing: true };
+const requests = [];
+
+const playlists = [
+  { id: 'p1', name: 'Chill', uri: 'spotify:playlist:p1', snapshot_id: 's1', owner: { id: 'me' }, collaborative: false, images: [], items: { total: 1 } },
+  { id: 'p2', name: 'Sport', uri: 'spotify:playlist:p2', snapshot_id: 's2', owner: { id: 'me' }, collaborative: false, images: [], items: { total: 3 } },
+  { id: 'p3', name: 'Pas à moi', uri: 'spotify:playlist:p3', snapshot_id: 's3', owner: { id: 'someone' }, collaborative: false, images: [], items: { total: 9 } },
+];
+
+function playerState() {
+  if (mock.player === 'none') return null;
+  const item = mock.player === 'episode'
+    ? { type: 'episode', uri: 'spotify:episode:E1', name: 'Un podcast', show: { name: 'Le show' }, images: [] }
+    : { type: 'track', uri: TRACK, name: 'Mon Titre', artists: [{ name: 'Artiste Un' }, { name: 'Artiste Deux' }], album: { images: [] } };
+  return { is_playing: mock.playing, item, device: { id: 'd1', name: 'S22' } };
+}
+
+async function handle(route) {
+  const req = route.request();
+  const url = new URL(req.url());
+  const p = url.pathname.replace('/v1', '');
+  const method = req.method();
+  const body = req.postData();
+  requests.push({ method, path: p, body });
+  const json = (status, data) => route.fulfill({ status, contentType: 'application/json', body: data === undefined ? '' : JSON.stringify(data) });
+
+  if (method === 'GET' && p === '/me') return json(200, { id: 'me' });
+  if (method === 'GET' && p === '/me/playlists') return json(200, { items: playlists, next: null });
+  if (method === 'GET' && p === '/playlists/p1/items') return json(200, { items: [{ item: { uri: TRACK } }], next: null });
+  if (method === 'GET' && p === '/playlists/p2/items') return json(200, { items: [], next: null });
+  if (method === 'GET' && p === '/me/tracks') return json(200, { items: [{ track: { uri: TRACK } }, { track: { uri: 'spotify:track:BBB' } }], next: null });
+  if (method === 'GET' && p === '/me/player') { const s = playerState(); return s ? json(200, s) : route.fulfill({ status: 204, body: '' }); }
+  if (p.startsWith('/playlists/') && (method === 'POST' || method === 'DELETE')) {
+    return mock.failWrites ? json(500, { error: { status: 500, message: 'boom' } }) : json(method === 'POST' ? 201 : 200, { snapshot_id: 'new' });
+  }
+  if (p === '/me/player/pause') { mock.playing = false; return route.fulfill({ status: 200, body: '' }); }
+  if (p === '/me/player/play') { mock.playing = true; if (mock.player === 'none') mock.player = 'track'; return route.fulfill({ status: 200, body: '' }); }
+  if (p === '/me/player/next' || p === '/me/player/previous') return route.fulfill({ status: 200, body: '' });
+  return json(404, { error: { status: 404, message: 'unmocked ' + p } });
+}
+
+const browser = await chromium.launch();
+const failures = [];
+async function step(name, fn) {
+  try { await fn(); console.log('ok   ' + name); }
+  catch (e) { failures.push(name); console.log('FAIL ' + name + '\n     ' + String(e.message).split('\n').slice(0, 4).join('\n     ')); }
+}
+
+const T = 6000;
+async function open({ loggedIn = true } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(T);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.route('https://api.spotify.com/**', handle);
+  await page.route('https://accounts.spotify.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>spotify-login</title>' }));
+  if (loggedIn) {
+    await page.addInitScript(() => {
+      localStorage.setItem('ss.clientId', 'cid');
+      localStorage.setItem('ss.tokens', JSON.stringify({ access_token: 'A', refresh_token: 'R', expires_at: Date.now() + 3600e3 }));
+    });
+  }
+  await page.goto(base);
+  return { page, ctx, errors };
+}
+
+const row = (page, id) => page.locator(`#playlists .pl-row[data-id="${id}"]`);
+const last = (method, p) => requests.filter((r) => r.method === method && r.path === p).at(-1);
+await mkdir(path.join(root, 'tests/out'), { recursive: true });
+
+await step('login view shows when logged out and starts the PKCE redirect', async () => {
+  const { page, ctx } = await open({ loggedIn: false });
+  await page.locator('#view-login').waitFor({ state: 'visible' });
+  assert.ok((await page.locator('#redirect-uri').textContent()).includes(base));
+  await page.screenshot({ path: path.join(root, 'tests/out/login.png') });
+  await page.fill('#client-id', '0123456789abcdef0123456789abcdef');
+  await page.click('#btn-login');
+  await page.waitForURL(/accounts\.spotify\.com\/authorize/);
+  const q = new URL(page.url()).searchParams;
+  assert.equal(q.get('client_id'), '0123456789abcdef0123456789abcdef');
+  assert.equal(q.get('redirect_uri'), base);
+  await ctx.close();
+});
+
+await step('main view: track, editable playlists and membership', async () => {
+  const { page, ctx, errors } = await open();
+  await page.locator('#view-main').waitFor({ state: 'visible' });
+  await row(page, 'p1').waitFor();
+  assert.equal(await page.locator('#playlists .pl-row').count(), 2);
+  assert.equal(await page.locator('#track-title').textContent(), 'Mon Titre');
+  assert.equal(await page.locator('#track-artists').textContent(), 'Artiste Un, Artiste Deux');
+  assert.equal(await row(page, 'p1').getAttribute('aria-pressed'), 'true');
+  assert.equal(await row(page, 'p2').getAttribute('aria-pressed'), 'false');
+  await page.screenshot({ path: path.join(root, 'tests/out/main.png') });
+
+  await row(page, 'p2').tap();
+  await page.waitForFunction(() => document.querySelector('.pl-row[data-id="p2"]').getAttribute('aria-pressed') === 'true');
+  await page.waitForTimeout(150);
+  assert.deepEqual(JSON.parse(last('POST', '/playlists/p2/items').body), { uris: [TRACK] });
+
+  await row(page, 'p1').tap();
+  await page.waitForFunction(() => document.querySelector('.pl-row[data-id="p1"]').getAttribute('aria-pressed') === 'false');
+  await page.waitForTimeout(150);
+  assert.deepEqual(JSON.parse(last('DELETE', '/playlists/p1/items').body), { items: [{ uri: TRACK }] });
+
+  await page.locator('#btn-next').tap();
+  await page.waitForTimeout(150);
+  assert.ok(last('POST', '/me/player/next'));
+  await page.locator('#btn-prev').tap();
+  await page.waitForTimeout(150);
+  assert.ok(last('POST', '/me/player/previous'));
+  await page.locator('#btn-toggle').tap();
+  await page.waitForTimeout(150);
+  assert.ok(last('PUT', '/me/player/pause'));
+  await page.waitForFunction(() => document.querySelector('#btn-toggle').getAttribute('aria-label') === 'Lecture', null, { timeout: 3000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await step('failed write rolls back and shows a toast', async () => {
+  mock.failWrites = true; mock.playing = true;
+  const { page, ctx } = await open();
+  await row(page, 'p2').waitFor();
+  const before = await row(page, 'p2').getAttribute('aria-pressed');
+  await row(page, 'p2').tap();
+  await page.locator('#toast:not([hidden])').waitFor();
+  assert.match(await page.locator('#toast').textContent(), /Échec/);
+  assert.equal(await row(page, 'p2').getAttribute('aria-pressed'), before);
+  mock.failWrites = false;
+  await ctx.close();
+});
+
+await step('episode playing disables the rows', async () => {
+  mock.player = 'episode';
+  const { page, ctx } = await open();
+  await row(page, 'p1').waitFor();
+  assert.equal(await row(page, 'p1').isDisabled(), true);
+  assert.match(await page.locator('#list-note').textContent(), /ne peut pas être rangé/);
+  await ctx.close();
+});
+
+await step('nothing playing shows the empty state, picker starts a playlist', async () => {
+  mock.player = 'none';
+  const { page, ctx, errors } = await open();
+  await page.locator('#empty').waitFor({ state: 'visible' });
+  assert.match(await page.locator('#empty').textContent(), /Ouvre Spotify et lance un son/);
+  await page.screenshot({ path: path.join(root, 'tests/out/empty.png') });
+  await page.locator('#btn-launch').tap();
+  await page.locator('#picker[open]').waitFor();
+  await page.locator('#picker [data-launch="unsorted"] .count', { hasText: /^1$/ }).waitFor();
+  await page.screenshot({ path: path.join(root, 'tests/out/picker.png') });
+  await page.locator('#picker [data-launch="playlist"][data-id="p2"]').tap();
+  await page.waitForTimeout(200);
+  assert.deepEqual(JSON.parse(last('PUT', '/me/player/play').body), { context_uri: 'spotify:playlist:p2' });
+  await page.locator('#track-title').waitFor({ state: 'visible' });
+  await page.locator('#btn-launch').tap();
+  await page.locator('#picker [data-launch="unsorted"]').tap();
+  await page.waitForTimeout(200);
+  assert.deepEqual(JSON.parse(last('PUT', '/me/player/play').body), { uris: ['spotify:track:BBB'] });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await browser.close();
+server.close();
+if (failures.length) { console.log(`\n${failures.length} failed`); process.exit(1); }
+console.log('\nall UI checks passed');
