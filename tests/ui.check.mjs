@@ -33,7 +33,7 @@ const requests = [];
 
 const playlists = [
   { id: 'p1', name: 'Chill', uri: 'spotify:playlist:p1', snapshot_id: 's1', owner: { id: 'me' }, collaborative: false, images: [], items: { total: 1 } },
-  { id: 'p2', name: 'Sport', uri: 'spotify:playlist:p2', snapshot_id: 's2', owner: { id: 'me' }, collaborative: false, images: [], items: { total: 3 } },
+  { id: 'p2', name: 'Sport et course à pied du dimanche matin avec un nom vraiment beaucoup trop long', uri: 'spotify:playlist:p2', snapshot_id: 's2', owner: { id: 'me' }, collaborative: false, images: [], items: { total: 3 } },
   { id: 'p3', name: 'Pas à moi', uri: 'spotify:playlist:p3', snapshot_id: 's3', owner: { id: 'someone' }, collaborative: false, images: [], items: { total: 9 } },
 ];
 
@@ -133,6 +133,8 @@ await step('main view: track, editable playlists and membership', async () => {
   assert.equal(await row(page, 'p1').getAttribute('aria-pressed'), 'true');
   assert.equal(await row(page, 'p2').getAttribute('aria-pressed'), 'false');
   await page.screenshot({ path: path.join(root, 'tests/out/main.png') });
+  // Nothing may be wider than the screen, or the phone shows the page zoomed/scrollable sideways.
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
 
   await row(page, 'p2').tap();
   await page.waitForFunction(() => document.querySelector('.pl-row[data-id="p2"]').getAttribute('aria-pressed') === 'true');
@@ -193,6 +195,8 @@ await step('nothing playing shows the empty state, picker starts a playlist', as
   await page.locator('#picker[open]').waitFor();
   await page.locator('#picker [data-launch="unsorted"] .count', { hasText: /^1$/ }).waitFor();
   await page.screenshot({ path: path.join(root, 'tests/out/picker.png') });
+  assert.ok(await page.evaluate(() => document.querySelector('#picker').scrollWidth <= 360));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
   await page.locator('#picker [data-launch="playlist"][data-id="p2"]').tap();
   await page.waitForTimeout(200);
   assert.deepEqual(JSON.parse(last('PUT', '/me/player/play').body), { context_uri: 'spotify:playlist:p2' });

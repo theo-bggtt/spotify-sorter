@@ -25,6 +25,7 @@ body {
   font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: contain;
+  overflow-x: hidden;
 }
 
 [hidden] { display: none !important; }
@@ -73,7 +74,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .login img { border-radius: 14px; }
 .login h1 { font-size: 1.9rem; letter-spacing: -0.02em; line-height: 1.1; }
 .lead { color: var(--muted); font-size: 1.05rem; }
-.steps { margin: 8px 0 0; padding-left: 1.25em; display: grid; gap: 14px; color: var(--muted); }
+.steps { margin: 8px 0 0; padding-left: 1.25em; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; color: var(--muted); }
 .steps strong { color: var(--text); font-weight: 600; }
 .steps li::marker { color: var(--accent); font-weight: 700; }
 .copy-line {
@@ -84,7 +85,7 @@ button { cursor: pointer; touch-action: manipulation; }
   flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--text);
   font: 0.82rem/1.35 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
-#login-form { display: grid; gap: 12px; }
+#login-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 #client-id {
   width: 100%; min-height: 52px; padding: 0 16px;
   border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
@@ -147,7 +148,8 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
 .list-head h2 { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .note { padding: 4px 6px 10px; color: var(--muted); font-size: 0.92rem; }
 
-.playlists { display: grid; gap: 4px; }
+/* minmax(0, 1fr): without it a long playlist name widens the column past the screen. */
+.playlists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .pl-row {
   width: 100%; min-height: 60px; padding: 8px 10px;
   display: flex; align-items: center; gap: 12px; text-align: left;
@@ -183,7 +185,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   padding: 16px 16px 10px; background: var(--surface);
 }
 .picker-head h2 { font-size: 1.15rem; }
-.picker-list { display: grid; gap: 2px; padding: 0 8px calc(16px + env(safe-area-inset-bottom)); }
+.picker-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0 8px calc(16px + env(safe-area-inset-bottom)); }
 .pick {
   width: 100%; min-height: 56px; padding: 8px 10px;
   display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left;
