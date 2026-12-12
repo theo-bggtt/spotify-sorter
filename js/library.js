@@ -12,6 +12,7 @@ export function createLibrary({ api, storage, spotify }) {
     load,
     has: (playlistId, uri) => members.get(playlistId)?.has(uri) ?? false,
     setMember,
+    confirmSnapshot,
     unsortedLiked: (likedUris) =>
       likedUris.filter((uri) => ![...members.values()].some((set) => set.has(uri))),
   };
@@ -96,6 +97,12 @@ export function createLibrary({ api, storage, spotify }) {
     // Our edit changed the playlist's snapshot on Spotify's side, so the
     // cached snapshot no longer identifies it: force a refetch next load.
     writeCache(playlistId, null);
+  }
+
+  // After a successful edit Spotify returns the playlist's new snapshot id.
+  // Recording it lets the next load reuse the cache if nothing else changed.
+  function confirmSnapshot(playlistId, snapshotId) {
+    if (members.has(playlistId) && snapshotId) writeCache(playlistId, snapshotId);
   }
 
   return library;

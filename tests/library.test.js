@@ -145,3 +145,15 @@ test('getPlaylistUris retries without the fields filter when entries come back e
   assert.equal(queries.length, 2);
   assert.equal(queries[1].fields, undefined);
 });
+
+test('confirmSnapshot lets the next load reuse the cache after our own edit', async () => {
+  const storage = fakeStorage();
+  const { lib } = setup({ playlists: [pl('1')], uris: { 1: ['a'] }, storage });
+  await lib.load(() => {});
+  lib.setMember('1', 'b', true);
+  lib.confirmSnapshot('1', 'after');
+  const again = setup({ playlists: [pl('1', { snapshot_id: 'after' })], uris: { 1: ['fresh'] }, storage });
+  await again.lib.load(() => {});
+  assert.deepEqual(again.calls, []);
+  assert.equal(again.lib.has('1', 'b'), true);
+});
