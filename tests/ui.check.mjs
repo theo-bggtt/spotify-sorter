@@ -28,7 +28,7 @@ const base = `http://127.0.0.1:${server.address().port}/`;
 
 const TRACK = 'spotify:track:AAA';
 const TRACK2 = 'spotify:track:CCC';
-const mock = { player: 'track', failWrites: false, playing: true, track: 'AAA', likedAllSorted: false, externalAdd: false };
+const mock = { player: 'track', failWrites: false, playing: true, track: 'AAA', likedAllSorted: false, externalAdd: false, progress: 30000 };
 const requests = [];
 
 const playlists = [
@@ -43,7 +43,7 @@ function playerState() {
     ? { type: 'episode', uri: 'spotify:episode:E1', name: 'Un podcast', show: { name: 'Le show' }, images: [] }
     : mock.track === 'CCC' ? { type: 'track', uri: TRACK2, name: 'Titre Suivant', artists: [{ name: 'Autre' }], album: { images: [] } }
     : { type: 'track', uri: TRACK, name: 'Mon Titre', artists: [{ name: 'Artiste Un' }, { name: 'Artiste Deux' }], album: { images: [] } };
-  return { is_playing: mock.playing, item, device: { id: 'd1', name: 'S22' } };
+  return { is_playing: mock.playing, item: { duration_ms: 200000, ...item }, progress_ms: mock.progress, device: { id: 'd1', name: 'S22' } };
 }
 
 async function handle(route) {
@@ -52,7 +52,7 @@ async function handle(route) {
   const p = url.pathname.replace('/v1', '');
   const method = req.method();
   const body = req.postData();
-  requests.push({ method, path: p, body });
+  requests.push({ method, path: p, body, query: url.searchParams });
   const json = (status, data) => route.fulfill({ status, contentType: 'application/json', body: data === undefined ? '' : JSON.stringify(data) });
 
   if (method === 'GET' && p === '/me') return json(200, { id: 'me' });
@@ -70,6 +70,7 @@ async function handle(route) {
   if (p.startsWith('/playlists/') && (method === 'POST' || method === 'DELETE')) {
     return mock.failWrites ? json(500, { error: { status: 500, message: 'boom' } }) : json(method === 'POST' ? 201 : 200, { snapshot_id: 'new' });
   }
+  if (p === '/me/player/seek') { mock.progress = Number(url.searchParams.get('position_ms')); return route.fulfill({ status: 200, body: '' }); }
   if (p === '/me/player/pause') { mock.playing = false; return route.fulfill({ status: 200, body: '' }); }
   if (p === '/me/player/play') { mock.playing = true; if (mock.player === 'none') mock.player = 'track'; return route.fulfill({ status: 200, body: '' }); }
   if (p === '/me/player/next') { mock.track = 'CCC'; return route.fulfill({ status: 200, body: '' }); }
@@ -160,6 +161,40 @@ await step('main view: track, editable playlists and membership', async () => {
   assert.ok(last('PUT', '/me/player/pause'));
   await page.waitForFunction(() => document.querySelector('#btn-toggle').getAttribute('aria-label') === 'Lecture', null, { timeout: 3000 });
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await step('seek bar shows progress and seeks when moved', async () => {
+  mock.player = 'track'; mock.track = 'AAA'; mock.playing = false; mock.progress = 30000;
+  const { page, ctx, errors } = await open();
+  await row(page, 'p1').waitFor();
+  const bar = page.locator('#seek');
+  await bar.waitFor({ state: 'visible' });
+  assert.equal(await bar.getAttribute('max'), '200000');
+  assert.equal(await bar.inputValue(), '30000');
+  assert.equal(await page.locator('#time-now').textContent(), '0:30');
+  assert.equal(await page.locator('#time-total').textContent(), '3:20');
+  await bar.evaluate((el) => {
+    el.value = '125000';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  assert.equal(await page.locator('#time-now').textContent(), '2:05');
+  await page.waitForTimeout(200);
+  assert.equal(last('PUT', '/me/player/seek').query.get('position_ms'), '125000');
+  await page.waitForTimeout(900); // after the follow-up poll the bar must stay where it was put
+  assert.equal(await bar.inputValue(), '125000');
+  await page.screenshot({ path: path.join(root, 'tests/out/seek.png') });
+  assert.deepEqual(errors, []);
+  mock.playing = true; mock.progress = 30000;
+  await ctx.close();
+});
+
+await step('seek bar advances on its own while playing', async () => {
+  mock.player = 'track'; mock.track = 'AAA'; mock.playing = true; mock.progress = 30000;
+  const { page, ctx } = await open();
+  await page.locator('#seek').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => Number(document.querySelector('#seek').value) >= 31000, null, { timeout: 2500 });
   await ctx.close();
 });
 

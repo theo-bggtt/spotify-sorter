@@ -8,6 +8,8 @@ const POLL_MS = 3000;
 const AFTER_ACTION_MS = 400;
 const LAUNCH_BATCH = 100; // tracks sent to the player when launching liked songs
 const LIKED_MAX = 1000;
+const PROGRESS_TICK_MS = 500;
+const SEEK_HOLD_MS = 2000; // Spotify can report the old position briefly after a seek
 const RESYNC_AFTER_HIDDEN_MS = 30_000; // re-check playlists after this long in the background
 
 const $ = (id) => document.getElementById(id);
@@ -41,6 +43,10 @@ const state = {
   timerGen: 0,
   running: false,
   hiddenAt: null,
+  progressMs: 0, // position at the moment `progressAt`
+  progressAt: 0,
+  seeking: false, // finger is on the seek bar
+  seekHoldUntil: 0,
   syncing: false,
 };
 
@@ -127,6 +133,55 @@ function renderNow() {
   button.setAttribute('aria-label', playing ? 'Pause' : 'Lecture');
 }
 
+/* ---------- seek bar ---------- */
+
+function formatTime(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function paintSeek(positionMs, durationMs) {
+  $('time-now').textContent = formatTime(positionMs);
+  $('seek').style.setProperty('--p', durationMs > 0 ? `${(positionMs / durationMs) * 100}%` : '0%');
+}
+
+// Polls arrive every few seconds; in between we advance the bar ourselves.
+function renderProgress() {
+  const duration = currentItem()?.duration_ms ?? 0;
+  $('seek-row').hidden = !(duration > 0);
+  if (!(duration > 0) || state.seeking) return;
+  const elapsed = state.playback?.is_playing ? Date.now() - state.progressAt : 0;
+  const position = Math.min(duration, Math.max(0, state.progressMs + elapsed));
+  const bar = $('seek');
+  bar.max = String(duration);
+  bar.value = String(position);
+  $('time-total').textContent = formatTime(duration);
+  paintSeek(position, duration);
+}
+
+function setProgress(ms) {
+  state.progressMs = ms;
+  state.progressAt = Date.now();
+}
+
+$('seek').addEventListener('input', () => {
+  state.seeking = true;
+  paintSeek(Number($('seek').value), Number($('seek').max));
+});
+
+$('seek').addEventListener('change', () => {
+  const target = Number($('seek').value);
+  state.seeking = false;
+  state.seekHoldUntil = Date.now() + SEEK_HOLD_MS;
+  setProgress(target);
+  renderProgress();
+  control(() => spotify.seek(api, target));
+});
+
+setInterval(() => {
+  if (state.running && document.visibilityState === 'visible') renderProgress();
+}, PROGRESS_TICK_MS);
+
 /* ---------- playlist list ---------- */
 
 function buildList() {
@@ -191,8 +246,15 @@ async function tick() {
   try {
     const playback = await spotify.getPlayback(api);
     if (seq !== state.pollSeq) return; // a newer request superseded this one
+    const sameTrack = playback?.item?.uri === currentUri();
     state.playback = playback;
+    // Right after a seek, trust where the user put the bar over a poll that
+    // may still carry the old position (unless the track itself changed).
+    if (!state.seeking && !(sameTrack && Date.now() < state.seekHoldUntil)) {
+      setProgress(playback?.progress_ms ?? 0);
+    }
     renderNow();
+    renderProgress();
     renderList();
   } catch (err) {
     if (seq === state.pollSeq) handleFatal(err);
@@ -273,6 +335,8 @@ $('btn-toggle').addEventListener('click', () => {
   control(
     () => (playing ? spotify.pause(api) : spotify.play(api)),
     () => {
+      // Freeze or restart the local clock at the position currently shown.
+      setProgress(Number($('seek').value));
       if (state.playback) state.playback = { ...state.playback, is_playing: !playing };
     },
   );

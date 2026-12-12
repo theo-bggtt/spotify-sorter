@@ -172,3 +172,10 @@ test('refreshPlaylist replaces membership from the server', async () => {
   assert.equal(lib.has('1', 'a'), false);
   assert.equal(lib.has('1', 'b'), true);
 });
+
+test('seek sends a whole number of milliseconds', async () => {
+  const calls = [];
+  const api = { request: async (...a) => void calls.push(a) };
+  await realSpotify.seek(api, 61234.7);
+  assert.deepEqual(calls, [['PUT', '/me/player/seek', { query: { position_ms: 61235 } }]]);
+});

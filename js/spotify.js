@@ -45,3 +45,5 @@ export const play = (api, body = undefined) => api.request('PUT', '/me/player/pl
 export const pause = (api) => api.request('PUT', '/me/player/pause');
 export const next = (api) => api.request('POST', '/me/player/next');
 export const previous = (api) => api.request('POST', '/me/player/previous');
+export const seek = (api, positionMs) =>
+  api.request('PUT', '/me/player/seek', { query: { position_ms: Math.round(positionMs) } });

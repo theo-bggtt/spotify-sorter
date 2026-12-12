@@ -18,6 +18,7 @@ Le son est joué par l'app Spotify. Cette app la pilote à distance. Il faut **S
 
 - Lance un son dans Spotify, ou "Lancer une playlist" dans l'app.
 - "Likés non rangés" joue tes titres likés qui ne sont dans aucune de tes playlists, par paquets de 100. Relance-le quand le paquet est fini.
+- Fais glisser la barre de progression pour avancer ou reculer dans le titre.
 - Tape une playlist pour ajouter le titre en cours, retape pour le retirer.
 
 ## Limites connues
