@@ -1,0 +1,86 @@
+/* Overrides for the VS Code side panel: follow the editor theme and pack the
+   layout for a narrow, short column. Loaded after the shared style.css. */
+
+html:has(body.vscode-light) { color-scheme: light; }
+
+body.in-vscode {
+  --bg: var(--vscode-sideBar-background, #0d0e12);
+  --surface: var(--vscode-input-background, #16181f);
+  --surface-2: var(--vscode-list-hoverBackground, #1f222b);
+  --line: var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.35)));
+  --text: var(--vscode-foreground, #f3f2ee);
+  --muted: var(--vscode-descriptionForeground, #a0a2ad);
+  --radius: 6px;
+  min-height: 0;
+  padding: 0;
+  font: var(--vscode-font-size, 13px) / 1.4 var(--vscode-font-family, system-ui, sans-serif);
+}
+
+.in-vscode :focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--accent)); outline-offset: 1px; }
+
+/* Now playing */
+.in-vscode .now { padding: 8px 10px 4px; }
+.in-vscode .track { gap: 8px; min-height: 36px; }
+.in-vscode .cover { width: 36px; height: 36px; border-radius: 4px; }
+.in-vscode .title { font-size: 1em; font-weight: 600; -webkit-line-clamp: 1; }
+.in-vscode .artists { font-size: 0.92em; }
+.in-vscode .empty { min-height: 36px; font-size: 0.95em; }
+
+.in-vscode .seek-row { margin-top: 2px; gap: 6px; }
+.in-vscode .time { font-size: 0.85em; min-width: 2.4em; }
+.in-vscode #seek { height: 22px; }
+.in-vscode #seek::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(to right, var(--accent) var(--p), color-mix(in srgb, var(--text) 25%, transparent) var(--p));
+}
+.in-vscode #seek::-webkit-slider-thumb { width: 11px; height: 11px; margin-top: -4px; }
+
+.in-vscode .controls { margin-top: 0; gap: 10px; }
+.in-vscode .ctl { width: 28px; height: 28px; color: var(--text); }
+.in-vscode .ctl svg { width: 16px; height: 16px; }
+.in-vscode .ctl-main { width: 30px; height: 30px; color: var(--bg); }
+.in-vscode .ctl-main svg { width: 16px; height: 16px; }
+.in-vscode .ctl:hover:not(.ctl-main) { background: var(--surface-2); }
+
+/* Playlists */
+.in-vscode .list-section { padding: 6px 4px 8px; }
+.in-vscode .list-head { padding: 0 6px 4px; gap: 6px; }
+.in-vscode .list-head h2 { font-size: 0.85em; }
+.in-vscode .btn-quiet { min-height: 22px; padding: 0 8px; font-size: 0.9em; font-weight: 500; border-radius: 4px; }
+.in-vscode .note { padding: 2px 6px 6px; font-size: 0.92em; }
+.in-vscode .playlists { gap: 1px; }
+.in-vscode .pl-row { min-height: 28px; padding: 3px 6px; gap: 8px; }
+.in-vscode .pl-row:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--surface-2); }
+.in-vscode .pl-thumb { width: 20px; height: 20px; border-radius: 3px; }
+.in-vscode .pl-name { font-weight: 400; }
+.in-vscode .pl-state { width: 15px; height: 15px; border-width: 1.5px; border-color: color-mix(in srgb, var(--text) 40%, transparent); }
+.in-vscode .pl-state svg { width: 9px; height: 9px; }
+.in-vscode .foot { margin-top: 8px; gap: 4px; }
+.in-vscode .btn-link { min-height: 22px; font-size: 0.9em; }
+
+/* Login */
+.in-vscode .login { padding: 10px; gap: 8px; }
+.in-vscode .login > img, .in-vscode .login h1, .in-vscode .lead { display: none; }
+.in-vscode .steps { margin: 0; gap: 8px; }
+.in-vscode .copy-line { margin-top: 4px; padding: 4px 4px 4px 8px; border-radius: 4px; }
+.in-vscode .copy-line code { font-size: 0.9em; }
+.in-vscode #login-form { gap: 8px; }
+.in-vscode #client-id { min-height: 26px; padding: 0 8px; border-radius: 4px; font-size: 0.95em; }
+.in-vscode .btn-primary { min-height: 28px; border-radius: 4px; font-size: 1em; font-weight: 600; }
+.in-vscode .fine { font-size: 0.9em; }
+
+/* Loading, picker, toast */
+.in-vscode .loading { min-height: 120px; gap: 10px; padding: 12px; }
+.in-vscode dialog { max-height: 92vh; border-radius: 8px 8px 0 0; }
+.in-vscode .picker-head { padding: 8px 10px 6px; }
+.in-vscode .picker-head h2 { font-size: 1em; }
+.in-vscode .picker-list { padding: 0 4px 8px; gap: 1px; }
+.in-vscode .pick { min-height: 28px; padding: 3px 6px; border-radius: 4px; font-weight: 400; }
+.in-vscode .pick:hover { background: var(--surface-2); }
+.in-vscode .pick-sep { margin: 4px 6px; }
+.in-vscode .toast { left: 6px; right: 6px; bottom: 6px; padding: 6px 8px; border-radius: 4px; font-size: 0.95em; font-weight: 500; }
+
+/* Very narrow sidebars: let the header row wrap instead of pushing sideways. */
+.in-vscode .list-head { flex-wrap: wrap; }
+.in-vscode .list-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-vscode .controls { gap: clamp(4px, 4vw, 10px); }

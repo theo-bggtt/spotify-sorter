@@ -1,8 +1,8 @@
 import { randomVerifier, challengeFor } from './pkce.js';
 
-const AUTHORIZE_URL = 'https://accounts.spotify.com/authorize';
-const TOKEN_URL = 'https://accounts.spotify.com/api/token';
-const SCOPES = [
+export const AUTHORIZE_URL = 'https://accounts.spotify.com/authorize';
+export const TOKEN_URL = 'https://accounts.spotify.com/api/token';
+export const SCOPES = [
   'user-read-playback-state',
   'user-modify-playback-state',
   'user-read-currently-playing',

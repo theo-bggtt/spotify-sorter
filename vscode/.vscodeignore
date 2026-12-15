@@ -1,0 +1,7 @@
+src/
+webview/
+tests/
+build.mjs
+node_modules/
+*.vsix
+.vscodeignore
