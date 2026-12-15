@@ -1,3 +1,6 @@
 .superpowers/
 tests/out/
 node_modules/
+vscode/media/
+vscode/dist/
+vscode/node_modules/

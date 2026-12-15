@@ -1,4 +1,4 @@
-import { createAuth, AuthError } from './auth.js';
+import { AuthError } from './auth.js';
 import { createApi, ApiError } from './api.js';
 import { createLibrary } from './library.js';
 import { createToggler } from './toggle.js';
@@ -20,10 +20,16 @@ const el = (tag, className, text) => {
   return node;
 };
 
+/**
+ * Starts the app on the current document. The host supplies:
+ * - auth: how to log in and get tokens (browser redirect on the web,
+ *   the extension host inside VS Code)
+ * - storage: a localStorage-like object for the playlist cache
+ */
+export function startApp({ auth, storage }) {
 const boundFetch = (...args) => fetch(...args);
-const auth = createAuth({ storage: localStorage, fetch: boundFetch, location, now: Date.now, history });
 const api = createApi({ auth, fetch: boundFetch, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
-const library = createLibrary({ api, storage: localStorage, spotify });
+const library = createLibrary({ api, storage, spotify });
 const toggler = createToggler({
   api,
   library,
@@ -429,7 +435,26 @@ $('login-form').addEventListener('submit', async (event) => {
     return;
   }
   auth.setClientId(id);
-  await auth.beginLogin();
+  const button = $('btn-login');
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'En attente de Spotify…';
+  $('login-error').hidden = true;
+  try {
+    // On the web this navigates away. In VS Code it resolves once the
+    // browser round-trip is done, and we carry on from here.
+    await auth.beginLogin();
+    if (auth.isLoggedIn()) await loadLibrary();
+  } catch (err) {
+    showLogin(
+      err?.message === 'access_denied'
+        ? 'Connexion annulée.'
+        : 'La connexion a échoué. Vérifie le Client ID et la Redirect URI.',
+    );
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
 });
 
 $('btn-copy').addEventListener('click', async () => {
@@ -499,3 +524,4 @@ async function boot() {
 }
 
 boot();
+}

@@ -1,0 +1,30 @@
+{
+  "name": "tri-des-likes",
+  "displayName": "Tri des likés",
+  "description": "Range le titre Spotify en cours dans tes playlists, depuis l'Explorateur.",
+  "version": "0.1.0",
+  "publisher": "theo-bggtt",
+  "private": true,
+  "license": "UNLICENSED",
+  "repository": { "type": "git", "url": "https://github.com/theo-bggtt/spotify-sorter" },
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "icon": "media/icon.png",
+  "main": "./dist/extension.cjs",
+  "activationEvents": [],
+  "contributes": {
+    "views": {
+      "explorer": [
+        { "type": "webview", "id": "triDesLikes.view", "name": "Tri des likés" }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "package": "node build.mjs && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.24.0"
+  }
+}

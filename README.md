@@ -21,6 +21,10 @@ Le son est joué par l'app Spotify. Cette app la pilote à distance. Il faut **S
 - Fais glisser la barre de progression pour avancer ou reculer dans le titre.
 - Tape une playlist pour ajouter le titre en cours, retape pour le retirer.
 
+## Dans VS Code
+
+Le même outil existe en panneau pour l'Explorateur de VS Code. Voir [vscode/README.md](vscode/README.md).
+
 ## Limites connues
 
 - Mode développement Spotify : usage perso, ton compte doit être Premium.
